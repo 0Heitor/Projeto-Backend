@@ -112,7 +112,7 @@ export default class VendaDAO{
         i = 0;
         totalRegistros = registros.length > 0 ? parseInt(registros[0].total_geral) : 0;
         for(const registro of registros){
-            const cliente = new Cliente(registro.cli_id, registro.cli_nome, registro.cli_cpf_cnpj, registro.cli_telefone, registro.cli_email, registro.cli_ativo, registro.cli_criado_em);
+            const cliente = new Cliente(registro.cli_id, registro.cli_nome, registro.cli_cpf_cnpj, registro.cli_rg, registro.cli_data_nascimento, registro.cli_profissao, registro.cli_local_trabalho, registro.cli_telefone, registro.cli_cep, registro.cli_endereco, registro.cli_ativo, registro.cli_observacoes , registro.cli_criado_em);
             const usuario = new Usuario(registro.usu_id, registro.usu_nome, registro.usu_email, "", "", registro.usu_ativo, registro.usu_ultimo_login, registro.usu_criado_em, "", "", 0);
             
             const itensvenda = new ItemVenda(0, /*registro.ven_id*/{}, {}, 0, true, "", "");

@@ -2,7 +2,19 @@ import Venda from '../modelo/venda.js';
 import ItemVenda from '../modelo/itemVenda.js';
 import Produto from '../modelo/produto.js';
 import contaReceber from '../modelo/contaReceber.js';
+import { gerarPdfDinamico } from '../servicos/pdfService.js';
+import { gerarCsvDinamico } from '../servicos/planilhaService.js';
 import conectar from "../persistencia/conexao.js";
+
+const COLUNAS_VENDA = [
+    { key: 'id', label: 'ID', widthWeight: 0.6 },
+    { key: 'cliente', label: 'Cliente', widthWeight: 1.8 },
+    { key: 'endereco', label: 'Endereço', widthWeight: 3.2 },
+    { key: 'pagamento', label: 'Pagamento', widthWeight: 1.2 },
+    { key: 'status', label: 'Status', widthWeight: 1.1 },
+    { key: 'data', label: 'Data', widthWeight: 1.1 },
+    { key: 'valorFormatado', label: 'Valor (R$)', widthWeight: 1.2 },
+];
 
 export default class VendaCTRL{
     //Arrumar ao atualizar o Estoque dentro do for
@@ -270,6 +282,100 @@ export default class VendaCTRL{
         }
         catch(error){
             console.error("Erro ao consultar a Venda", error);
+            throw error;
+        }
+        finally{conexao.release();}
+    }
+
+    async exportar(requisicao, resposta){
+        const conexao = await conectar();
+        try{
+            resposta.type("application/json");
+            if(requisicao.method === "POST" && requisicao.is('application/json')){
+                const dados = requisicao.body;
+                const filtros = [ "limit", "offset", "consulta"];
+                const id = dados.id;
+                const cliente = dados.cliente;
+                const usuario = dados.usuario;
+                const total = dados.total;
+                const forma_pagamento = dados.forma_pagamento;
+                const status = dados.status;
+                const ativo = dados.ativo;
+                const itens = dados.itens;
+                let filtroFinal = {};
+                for(const i in filtros){
+                    if(filtros[i] == "limit" || filtros[i] == "offset")
+                        filtroFinal[filtros[i]] = parseInt(dados[filtros[i]], 10);// || 0;
+                    else
+                        filtroFinal[filtros[i]] = dados[filtros[i]];
+                }
+                if(id || cliente || usuario || ativo !== undefined){
+                    const formato = String(dados.formato || 'excel').toLowerCase();
+                    const venda = new Venda(id, itens, cliente, usuario, total, forma_pagamento, status, ativo, "", "");
+                    
+                    venda.consultar(filtroFinal, conexao).then((resultado) => {
+                        const totalGeral = resultado.total;  //.reduce((acc, v) => acc + Number(v.valor || 0), 0);
+                        //const totalFormatado = totalGeral.toFixed(2).replace('.', ',');
+                        let totalFormatado = 0;
+                        for (const v of resultado.lista) {
+                            const valor = Number(v.total);
+                            if (!Number.isNaN(valor)) {
+                                totalFormatado += valor;
+                            }
+                        }
+                        totalFormatado = totalFormatado.toFixed(2).replace('.', ',');
+
+                        let arquivo;
+
+                        const linhas = resultado.lista.map((v) => ({
+                            id: v.id,
+                            cliente: v.cliente.nome,
+                            endereco: v.cliente.endereco,
+                            pagamento: v.forma_pagamento.toUpperCase(),
+                            status: v.status,
+                            data: v.criado_em ? new Date(v.criado_em).toLocaleDateString('pt-BR') : '',
+                            valorFormatado: Number(v.total || 0).toFixed(2).replace('.', ','),
+                        }));
+
+                        if (formato === 'pdf') {
+                            arquivo = gerarPdfDinamico({
+                                title: 'Relatorio de Vendas',
+                                subtitle: `Registros: ${linhas.length} | Gerado em: ${new Date().toLocaleDateString('pt-BR')}`,
+                                columns: COLUNAS_VENDA,
+                                rows: linhas,
+                                summaryLines: [`Total de vendas: R$ ${totalFormatado}`],
+                                fileName: 'relatorio-vendas.pdf',
+                            });
+                        } 
+                        else {
+                            arquivo = gerarCsvDinamico(linhas, {
+                                columns: COLUNAS_VENDA.map(({ key, label }) => ({ key, label })),
+                                separator: ';',
+                                fileName: 'relatorio-vendas.csv',
+                            });
+                        }
+
+                        resposta.setHeader('Content-Type', arquivo.contentType);
+                        resposta.setHeader('Content-Disposition', `attachment; filename="${arquivo.fileName}"`);
+                        resposta.setHeader('Content-Length', arquivo.buffer.length);
+                        resposta.status(200).send(arquivo.buffer);
+                    }).catch((erro) => {
+                        resposta.status(500).json({
+                            "status":false,
+                            "mensagem":"Erro ao exportar a Venda: "+erro.message
+                        })
+                    });
+                }
+                else{
+                    resposta.status(400).json({
+                        "status":false,
+                        "mensagem":"Por favor informe alguma informação da Venda !"
+                    });
+                }
+            }
+        }
+        catch(error){
+            console.error("Erro ao exportar a Venda", error);
             throw error;
         }
         finally{conexao.release();}
