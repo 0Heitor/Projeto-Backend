@@ -5,6 +5,7 @@ const rotaCompra = new Router();
 const controleCompra = new CompraCTRL();
 rotaCompra
 .post("/consulta", controleCompra.consultar)
+.post("/exportar", controleCompra.exportar)
 .post("/", controleCompra.gravar)
 .put("/", controleCompra.alterar)
 .patch("/", controleCompra.alterar)

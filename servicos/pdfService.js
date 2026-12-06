@@ -17,7 +17,7 @@ function truncateText(text, maxChars) {
     return maxChars > 3 ? str.slice(0, maxChars - 3) + '...' : str.slice(0, maxChars);
 }
 
-function buildPageStream({ title, subtitle, columns, rows, summaryLines = [], pageNum, totalPages }) {
+function buildPageStream({ companyName = '', title, subtitle, columns, rows, summaryLines = [], pageNum, totalPages }) {
     // A4 Paisagem: largura = 842 pt, altura = 595 pt
     const pageWidth = 842;
     const pageHeight = 595;
@@ -30,18 +30,33 @@ function buildPageStream({ title, subtitle, columns, rows, summaryLines = [], pa
     const colWidths = columns.map((c) => ((c.widthWeight || 1) / totalWeight) * usableWidth);
 
     const ops = [];
+    let currentY = topY;
 
-    // Cabeçalho do relatório
+    // Cabeçalho da empresa (opcional)
+    if (companyName) {
+        ops.push('BT');
+        ops.push('/F2 10 Tf');
+        ops.push('0.25 0.25 0.25 rg');
+        ops.push(`${marginX} ${currentY} Td`);
+        ops.push(`(${sanitizePdfText(companyName)}) Tj`);
+        ops.push('ET');
+        currentY -= 16;
+    }
+
+    // Título do relatório
     ops.push('BT');
     ops.push('/F2 14 Tf');
-    ops.push(`${marginX} ${topY} Td`);
+    ops.push('0 0 0 rg');
+    ops.push(`${marginX} ${currentY} Td`);
     ops.push(`(${sanitizePdfText(title)}) Tj`);
     ops.push('ET');
+    currentY -= 18;
 
-    let currentY = topY - 18;
+    // Subtítulo (opcional)
     if (subtitle) {
         ops.push('BT');
         ops.push('/F1 9 Tf');
+        ops.push('0 0 0 rg');
         ops.push(`${marginX} ${currentY} Td`);
         ops.push(`(${sanitizePdfText(subtitle)}) Tj`);
         ops.push('ET');
@@ -113,6 +128,7 @@ function buildPageStream({ title, subtitle, columns, rows, summaryLines = [], pa
             if (currentY < bottomY + 14) return;
             ops.push('BT');
             ops.push('/F2 9 Tf');
+            ops.push('0 0 0 rg');
             ops.push(`${marginX} ${currentY} Td`);
             ops.push(`(${sanitizePdfText(line)}) Tj`);
             ops.push('ET');
@@ -123,6 +139,7 @@ function buildPageStream({ title, subtitle, columns, rows, summaryLines = [], pa
     // Rodapé com paginação
     ops.push('BT');
     ops.push('/F1 8 Tf');
+    ops.push('0 0 0 rg');
     ops.push(`${marginX} 22 Td`);
     ops.push(`(Pagina ${pageNum} de ${totalPages}) Tj`);
     ops.push('ET');
@@ -133,6 +150,7 @@ function buildPageStream({ title, subtitle, columns, rows, summaryLines = [], pa
 }
 
 export function gerarPdfDinamico({
+    companyName = '',
     title = 'Relatorio',
     subtitle = '',
     columns = [],
@@ -173,6 +191,7 @@ export function gerarPdfDinamico({
         pageObjectIds.push(pageObjId);
 
         const streamData = buildPageStream({
+            companyName,
             title,
             subtitle,
             columns: safeColumns,

@@ -1,7 +1,19 @@
 import Compra from '../modelo/compra.js';
 import ItemCompra from '../modelo/itemCompra.js';
 import Produto from '../modelo/produto.js';
+import { gerarPdfDinamico } from '../servicos/pdfService.js';
+import { gerarCsvDinamico } from '../servicos/planilhaService.js';
 import conectar from "../persistencia/conexao.js";
+
+const COLUNAS_COMPRA = [
+    { key: 'id', label: 'ID', widthWeight: 0.6 },
+    { key: 'fornecedor', label: 'Fornecedor', widthWeight: 2.2 },
+    { key: 'endereco', label: 'Endereço', widthWeight: 3.0 },
+    { key: 'itensQtd', label: 'Itens', widthWeight: 0.8 },
+    { key: 'status', label: 'Status', widthWeight: 1.1 },
+    { key: 'data', label: 'Data Compra', widthWeight: 1.1 },
+    { key: 'valorFormatado', label: 'Valor (R$)', widthWeight: 1.2 },
+];
 
 export default class CompraCTRL{
     async gravar(requisicao, resposta){
@@ -199,7 +211,7 @@ export default class CompraCTRL{
             resposta.type("application/json");
             if(requisicao.method === "POST" && requisicao.is('application/json')){
                 const dados = requisicao.body;
-                const filtros = [ "limit", "offset", "consulta"];
+                const filtros = [ "limit", "offset", "consulta", "dataInicio", "dataFim"];
                 const id = dados.id;
                 const fornecedor = dados.fornecedor;
                 //const usuario = dados.usuario;
@@ -293,6 +305,101 @@ export default class CompraCTRL{
         }
         catch(error){
             console.error("Erro ao consultar a Compra", error);
+            throw error;
+        }
+        finally{conexao.release();}
+    }
+
+    async exportar(requisicao, resposta){
+        const conexao = await conectar();
+        try{
+            resposta.type("application/json");
+            if(requisicao.method === "POST" && requisicao.is('application/json')){
+                const dados = requisicao.body;
+                const filtros = [ "limit", "offset", "consulta", "dataInicio", "dataFim"];
+                const id = dados.id;
+                const fornecedor = dados.fornecedor;
+                //const usuario = dados.usuario;
+                const data_compra = dados.data_compra;
+                //const valor_total = dados.valor_total;
+                //const status = dados.status;
+                const itens = dados.itens;
+                const ativo = dados.ativo;
+                let filtroFinal = {};
+                for(const i in filtros){
+                    if(filtros[i] == "limit" || filtros[i] == "offset")
+                        filtroFinal[filtros[i]] = parseInt(dados[filtros[i]], 10);// || 0;
+                    else
+                        filtroFinal[filtros[i]] = dados[filtros[i]];
+                }
+                if(id || fornecedor || ativo !== undefined){
+                    const formato = String(dados.formato || 'excel').toLowerCase();
+                    const compra = new Compra(id, itens, fornecedor/*, usuario*/, data_compra, 0, "", ativo, "", "");
+                    
+                    compra.consultar(filtroFinal, conexao).then((resultado) => {
+                        const totalGeral = resultado.total;
+                        let totalFormatado = 0;
+                        for (const v of resultado.lista) {
+                            const valor = Number(v.valor_total);
+                            if (!Number.isNaN(valor)) {
+                                totalFormatado += valor;
+                            }
+                        }
+                        totalFormatado = totalFormatado.toFixed(2).replace('.', ',');
+                        let arquivo;
+
+                        const linhas = resultado.lista.map((v) => ({
+                            //const itensArr = Array.isArray(c.itens) ? c.itens : [];
+                            id: v.id,
+                            fornecedor: v.fornecedor.nome_fantasia,
+                            endereco: v.fornecedor.endereco,
+                            itensQtd: Array.isArray(v.itens) ? v.itens.length : 0,
+                            pagamento: v.forma_pagamento,
+                            status: v.status,
+                            data: v.data_compra ? new Date(v.data_compra).toLocaleDateString('pt-BR') : '',
+                            valorFormatado: Number(v.valor_total || 0).toFixed(2).replace('.', ','),
+                        }));
+
+                        if (formato === 'pdf') {
+                            arquivo = gerarPdfDinamico({
+                                companyName: 'Madrugada Caçambas e Materiais para Construção LTDA',
+                                title: 'Relatório de Compras',
+                                subtitle: `Registros: ${linhas.length} | Gerado em: ${new Date().toLocaleDateString('pt-BR')}`,
+                                columns: COLUNAS_COMPRA,
+                                rows: linhas,
+                                summaryLines: [`Total de compras: R$ ${totalFormatado}`],
+                                fileName: 'relatorio-compras.pdf',
+                            });
+                        } 
+                        else {
+                            arquivo = gerarCsvDinamico(linhas, {
+                                columns: COLUNAS_COMPRA.map(({ key, label }) => ({ key, label })),
+                                separator: ';',
+                                fileName: 'relatorio-compras.csv',
+                            });
+                        }
+
+                        resposta.setHeader('Content-Type', arquivo.contentType);
+                        resposta.setHeader('Content-Disposition', `attachment; filename="${arquivo.fileName}"`);
+                        resposta.setHeader('Content-Length', arquivo.buffer.length);
+                        resposta.status(200).send(arquivo.buffer);
+                    }).catch((erro) => {
+                        resposta.status(500).json({
+                            "status":false,
+                            "mensagem":"Erro ao exportar a Compra: "+erro.message
+                        })
+                    });
+                }
+                else{
+                    resposta.status(400).json({
+                        "status":false,
+                        "mensagem":"Por favor informe alguma informação da Compra !"
+                    });
+                }
+            }
+        }
+        catch(error){
+            console.error("Erro ao exportar a Compra", error);
             throw error;
         }
         finally{conexao.release();}

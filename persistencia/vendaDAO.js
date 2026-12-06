@@ -52,7 +52,7 @@ export default class VendaDAO{
             i++;
         }
         if(venda.cliente && venda.cliente.nome !== undefined && venda.cliente.nome !== ''){
-            sql += ` AND c.cli_nome LIKE $${i}`;
+            sql += ` AND c.cli_nome ILIKE $${i}`;
             parametros.push(`%${venda.cliente.nome}%`);
             i++;
         }

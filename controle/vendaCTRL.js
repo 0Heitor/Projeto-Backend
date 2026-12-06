@@ -339,7 +339,8 @@ export default class VendaCTRL{
 
                         if (formato === 'pdf') {
                             arquivo = gerarPdfDinamico({
-                                title: 'Relatorio de Vendas',
+                                companyName: 'Madrugada Caçambas e Materiais para Construção LTDA',
+                                title: 'Relatório de Vendas',
                                 subtitle: `Registros: ${linhas.length} | Gerado em: ${new Date().toLocaleDateString('pt-BR')}`,
                                 columns: COLUNAS_VENDA,
                                 rows: linhas,

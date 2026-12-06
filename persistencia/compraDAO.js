@@ -21,7 +21,6 @@ export default class CompraDAO{
         }
     }
 
-    //Feito
     async excluir(compra, conexao){
         if(compra instanceof Compra){
             const sql = "DELETE FROM compras WHERE com_id = $1";
@@ -51,7 +50,7 @@ export default class CompraDAO{
             i++;
         }
         if(compra.fornecedor && compra.fornecedor.nome_fantasia !== ''){
-            sql += ` AND f.for_nome_fantasia LIKE $${i}`;
+            sql += ` AND f.for_nome_fantasia ILIKE $${i}`;
                 parametros.push(`%${compra.fornecedor.nome_fantasia}%`);
             i++;
         }
@@ -74,6 +73,12 @@ export default class CompraDAO{
             sql += ` AND c.com_ativo = $${i}`;
             parametros.push(compra.ativo);
             i++;
+        }
+        if(filtro.dataInicio !== undefined && filtro.dataFim !== undefined && filtro.dataInicio != '' && filtro.dataFim != ''){
+            sql += ` AND c.com_data_compra BETWEEN ($${i}::date)::timestamp AND (($${i + 1}::date) + INTERVAL '1 day' - INTERVAL '1 microsecond')::timestamp`;
+            parametros.push(filtro.dataInicio);
+            parametros.push(filtro.dataFim);
+            i+=2;
         }
         if(compra.data_compra && compra.data_compra !== ""){
             sql += ` AND c.com_data_compra::date = $${i}`;

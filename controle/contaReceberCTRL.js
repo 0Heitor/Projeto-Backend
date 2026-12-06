@@ -1,11 +1,24 @@
 import Venda from "../modelo/venda.js";
 import contaReceber from "../modelo/contaReceber.js";
+import { gerarPdfDinamico } from '../servicos/pdfService.js';
+import { gerarCsvDinamico } from '../servicos/planilhaService.js';
 import conectar from "../persistencia/conexao.js";
 
 function obterDataLocal(date = new Date()) {
     const pad = (n) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+const COLUNAS_CONTA_RECEBER = [
+    { key: 'id', label: 'ID', widthWeight: 0.6 },
+    { key: 'cliente', label: 'Cliente', widthWeight: 2.0 },
+    { key: 'endereco', label: 'Endereço', widthWeight: 2.8 },
+    { key: 'origem', label: 'Origem', widthWeight: 1.0 },
+    { key: 'pagamento', label: 'Pagamento', widthWeight: 1.1 },
+    { key: 'vencimento', label: 'Vencimento', widthWeight: 1.1 },
+    { key: 'status', label: 'Status', widthWeight: 1.0 },
+    { key: 'valorFormatado', label: 'Valor (R$)', widthWeight: 1.2 },
+];
 
 export default class ContaReceberCTRL{
     
@@ -238,6 +251,99 @@ export default class ContaReceberCTRL{
         }
         catch(error){
             console.error("Erro ao consultar a Conta a Receber", error);
+            throw error;
+        }
+        finally{conexao.release();}
+    }
+
+    async exportar(requisicao, resposta){
+        const conexao = await conectar();
+        try{
+            resposta.type("application/json");
+            if(requisicao.method === "POST" && requisicao.is('application/json')){
+                const dados = requisicao.body;
+                const filtros = [ "limit", "offset", "consulta"];
+                const id = dados.id;
+                const cliente = dados.nome;
+                const origem_tipo = dados.origem_tipo;
+                const data_vencimento = dados.data_vencimento;
+                const status = dados.status;
+                const ativo = dados.ativo;
+                let filtroFinal = {};
+                for(const i in filtros){
+                    if(filtros[i] == "limit" || filtros[i] == "offset")
+                        filtroFinal[filtros[i]] = parseInt(dados[filtros[i]], 10);// || 0;
+                    else
+                        filtroFinal[filtros[i]] = dados[filtros[i]];
+                }
+                if(id || cliente || ativo !== undefined){
+                    const formato = String(dados.formato || 'excel').toLowerCase();
+                    const conta = new contaReceber(id, cliente, origem_tipo, "", "", data_vencimento, "", "", status, ativo, "", "");
+                    
+                    conta.consultar(filtroFinal, conexao).then((resultado) => {
+                        const totalGeral = resultado.total;
+                        let totalFormatado = 0;
+                        for (const v of resultado.lista) {
+                            const valor = Number(v.valor_total);
+                            if (!Number.isNaN(valor)) {
+                                totalFormatado += valor;
+                            }
+                        }
+                        totalFormatado = totalFormatado.toFixed(2).replace('.', ',');
+
+                        let arquivo;
+
+                        const linhas = resultado.lista.map((v) => ({
+                            id: v.id,
+                            cliente: v.cliente.nome,
+                            endereco: v.cliente.endereco,
+                            origem: v.origem_tipo,
+                            pagamento: v.forma_pagamento.toUpperCase(),
+                            vencimento: v.data_vencimento ? new Date(v.data_vencimento).toLocaleDateString('pt-BR') : '',
+                            status: v.status,
+                            valorFormatado: Number(v.valor_total || 0).toFixed(2).replace('.', ','),
+                        }));
+
+                        if (formato === 'pdf') {
+                            arquivo = gerarPdfDinamico({
+                                companyName: 'Madrugada Caçambas e Materiais para Construção LTDA',
+                                title: 'Relatório de Saldos',
+                                subtitle: `Registros: ${linhas.length} | Gerado em: ${new Date().toLocaleDateString('pt-BR')}`,
+                                columns: COLUNAS_CONTA_RECEBER,
+                                rows: linhas,
+                                summaryLines: [`Total de vendas: R$ ${totalFormatado}`],
+                                fileName: 'relatorio-saldos.pdf',
+                            });
+                        } 
+                        else {
+                            arquivo = gerarCsvDinamico(linhas, {
+                                columns: COLUNAS_CONTA_RECEBER.map(({ key, label }) => ({ key, label })),
+                                separator: ';',
+                                fileName: 'relatorio-saldos.csv',
+                            });
+                        }
+
+                        resposta.setHeader('Content-Type', arquivo.contentType);
+                        resposta.setHeader('Content-Disposition', `attachment; filename="${arquivo.fileName}"`);
+                        resposta.setHeader('Content-Length', arquivo.buffer.length);
+                        resposta.status(200).send(arquivo.buffer);
+                    }).catch((erro) => {
+                        resposta.status(500).json({
+                            "status":false,
+                            "mensagem":"Erro ao exportar a Conta a Receber: "+erro.message
+                        })
+                    });
+                }
+                else{
+                    resposta.status(400).json({
+                        "status":false,
+                        "mensagem":"Por favor informe alguma informação da Conta a Receber !"
+                    });
+                }
+            }
+        }
+        catch(error){
+            console.error("Erro ao exportar o Saldo", error);
             throw error;
         }
         finally{conexao.release();}

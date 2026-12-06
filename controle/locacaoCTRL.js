@@ -2,8 +2,20 @@ import Locacao from '../modelo/locacao.js';
 import ItemCacamba from '../modelo/itemCacamba.js';
 import Cacamba from '../modelo/cacamba.js';
 import contaReceber from '../modelo/contaReceber.js';
+import { gerarPdfDinamico } from '../servicos/pdfService.js';
+import { gerarCsvDinamico } from '../servicos/planilhaService.js';
 import conectar from "../persistencia/conexao.js";
 import {enviarEnderecoParaGeocodingAPI} from "../servicos/coordenadasService.js";
+
+const COLUNAS_LOCACAO = [
+    { key: 'id', label: 'ID', widthWeight: 0.6 },
+    { key: 'cliente', label: 'Cliente', widthWeight: 1.7 },
+    { key: 'enderecoEntrega', label: 'Endereço de Entrega', widthWeight: 3.0 },
+    { key: 'status', label: 'Status', widthWeight: 1.0 },
+    { key: 'dataEntrega', label: 'Entrega', widthWeight: 1.0 },
+    { key: 'dataRetiradaPrevista', label: 'Retirada Prev.', widthWeight: 1.1 },
+    { key: 'valorFormatado', label: 'Valor (R$)', widthWeight: 1.1 },
+];
 
 export default class LocacaoCTRL{
     async gravar(requisicao, resposta){
@@ -252,7 +264,7 @@ export default class LocacaoCTRL{
             resposta.type("application/json");
             if(requisicao.method === "POST" && requisicao.is('application/json')){
                 const dados = requisicao.body;
-                const filtros = [ "limit", "offset", "consulta", "status_cacamba"];
+                const filtros = [ "limit", "offset", "consulta", "status_cacamba", "dataInicio", "dataFim" ];
                 const id = dados.id;
                 const cliente = dados.cliente;
                 //const usuario = dados.usuario;
@@ -294,6 +306,100 @@ export default class LocacaoCTRL{
         }
         catch(error){
             console.error("Erro ao consultar a Locação", error);
+            throw error;
+        }
+        finally{conexao.release();}
+    }
+
+    async exportar(requisicao, resposta){
+        const conexao = await conectar();
+        try{
+            resposta.type("application/json");
+            if(requisicao.method === "POST" && requisicao.is('application/json')){
+                const dados = requisicao.body;
+                const filtros = [ "limit", "offset", "consulta", "dataInicio", "dataFim"];
+                const id = dados.id;
+                const cliente = dados.cliente;
+                //const usuario = dados.usuario;
+                //const data_compra = dados.data_compra;
+                //const valor_total = dados.valor_total;
+                const status = dados.status;
+                const itens = dados.itens;
+                const ativo = dados.ativo;
+                let filtroFinal = {};
+                for(const i in filtros){
+                    if(filtros[i] == "limit" || filtros[i] == "offset")
+                        filtroFinal[filtros[i]] = parseInt(dados[filtros[i]], 10);// || 0;
+                    else
+                        filtroFinal[filtros[i]] = dados[filtros[i]];
+                }
+                if(id || cliente || usuario || ativo !== undefined){
+                    const formato = String(dados.formato || 'excel').toLowerCase();
+                    const locacao = new Locacao(id, cliente, itens, "", "", "", "", "", 0, status, 0, 0, ativo, "", "");
+                    
+                    locacao.consultar(filtroFinal, conexao).then((resultado) => {
+                        const totalGeral = resultado.total;
+                        let totalFormatado = 0;
+                        for (const v of resultado.lista) {
+                            const valor = Number(v.valor_total);
+                            if (!Number.isNaN(valor)) {
+                                totalFormatado += valor;
+                            }
+                        }
+                        totalFormatado = totalFormatado.toFixed(2).replace('.', ',');
+
+                        let arquivo;
+
+                        const linhas = resultado.lista.map((v) => ({
+                            id: v.id,
+                            cliente: v.cliente.nome,
+                            enderecoEntrega: v.endereco_entrega,
+                            status: v.status,
+                            dataEntrega: v.data_entrega ? new Date(v.data_entrega).toLocaleDateString('pt-BR') : '',
+                            dataRetiradaPrevista: v.data_retirada_prevista ? new Date(v.data_retirada_prevista).toLocaleDateString('pt-BR') : '',
+                            valorFormatado: Number(v.valor_total || 0).toFixed(2).replace('.', ','),
+                        }));
+
+                        if (formato === 'pdf') {
+                            arquivo = gerarPdfDinamico({
+                                companyName: 'Madrugada Caçambas e Materiais para Construção LTDA',
+                                title: 'Relatório de Locações',
+                                subtitle: `Registros: ${linhas.length} | Gerado em: ${new Date().toLocaleDateString('pt-BR')}`,
+                                columns: COLUNAS_LOCACAO,
+                                rows: linhas,
+                                summaryLines: [`Total de locacações: R$ ${totalFormatado}`],
+                                fileName: 'relatorio-locacoes.pdf',
+                            });
+                        } 
+                        else {
+                            arquivo = gerarCsvDinamico(linhas, {
+                                columns: COLUNAS_LOCACAO.map(({ key, label }) => ({ key, label })),
+                                separator: ';',
+                                fileName: 'relatorio-locacoes.csv',
+                            });
+                        }
+
+                        resposta.setHeader('Content-Type', arquivo.contentType);
+                        resposta.setHeader('Content-Disposition', `attachment; filename="${arquivo.fileName}"`);
+                        resposta.setHeader('Content-Length', arquivo.buffer.length);
+                        resposta.status(200).send(arquivo.buffer);
+                    }).catch((erro) => {
+                        resposta.status(500).json({
+                            "status":false,
+                            "mensagem":"Erro ao exportar a Locação: "+erro.message
+                        })
+                    });
+                }
+                else{
+                    resposta.status(400).json({
+                        "status":false,
+                        "mensagem":"Por favor informe alguma informação da Locação !"
+                    });
+                }
+            }
+        }
+        catch(error){
+            console.error("Erro ao exportar a Locação", error);
             throw error;
         }
         finally{conexao.release();}

@@ -49,7 +49,7 @@ export default class LocacaoDAO{
             i++;
         }
         if(locacao.cliente && locacao.cliente.nome !== ''){
-            sql += ` AND c.cli_nome LIKE $${i}`;
+            sql += ` AND c.cli_nome ILIKE $${i}`;
             parametros.push(`%${locacao.cliente.nome}%`);
             i++;
         }
@@ -67,6 +67,12 @@ export default class LocacaoDAO{
             sql += ` AND l.loc_ativo = $${i}`;
             parametros.push(locacao.ativo);
             i++;
+        }
+        if(filtro.dataInicio !== undefined && filtro.dataFim !== undefined && filtro.dataInicio != '' && filtro.dataFim != ''){
+            sql += ` AND l.loc_data_entrega BETWEEN $${i} AND $${i+1}`;
+            parametros.push(filtro.dataInicio);
+            parametros.push(filtro.dataFim);
+            i+=2;
         }
         if(locacao.data_compra && locacao.data_compra !== ""){
             sql += ` AND l.loc_data_compra::date = $${i}`;
